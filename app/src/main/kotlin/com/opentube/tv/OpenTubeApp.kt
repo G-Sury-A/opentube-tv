@@ -8,6 +8,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.opentube.tv.core.config.InnerTubeConfig
 import com.opentube.tv.core.network.NetworkModule
 import com.opentube.tv.core.network.NewPipeDownloaderImpl
+import com.opentube.tv.core.update.AppUpdateChecker
+import com.opentube.tv.core.update.RemoteConfigUpdater
 import com.opentube.tv.data.account.YouTubeAccountRepository
 import com.opentube.tv.data.auth.GoogleAuthRepository
 import com.opentube.tv.data.auth.TokenStore
@@ -16,10 +18,16 @@ import com.opentube.tv.data.extractor.NewPipeStreamRepository
 import com.opentube.tv.data.extractor.StreamRepository
 import com.opentube.tv.data.history.WatchHistoryStore
 import com.opentube.tv.data.sponsorblock.SponsorBlockRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.Localization
 
 class OpenTubeApp : Application(), SingletonImageLoader.Factory {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var streamRepository: StreamRepository
         private set
@@ -39,8 +47,28 @@ class OpenTubeApp : Application(), SingletonImageLoader.Factory {
     lateinit var watchHistoryStore: WatchHistoryStore
         private set
 
+    lateinit var remoteConfigUpdater: RemoteConfigUpdater
+        private set
+
+    lateinit var appUpdateChecker: AppUpdateChecker
+        private set
+
     override fun onCreate() {
         super.onCreate()
+
+        // Apply cached remote InnerTube overrides immediately before any network calls.
+        remoteConfigUpdater = RemoteConfigUpdater(
+            context = this,
+            client = NetworkModule.okHttpClient,
+            json = NetworkModule.json
+        )
+        remoteConfigUpdater.applyCachedConfig()
+
+        appUpdateChecker = AppUpdateChecker(
+            context = this,
+            client = NetworkModule.okHttpClient,
+            json = NetworkModule.json
+        )
 
         val downloader = NewPipeDownloaderImpl(NetworkModule.okHttpClient)
         NewPipe.init(
@@ -73,6 +101,12 @@ class OpenTubeApp : Application(), SingletonImageLoader.Factory {
             context = this,
             json = NetworkModule.json
         )
+
+        // Check for remote InnerTube config overrides & newer GitHub releases asynchronously.
+        appScope.launch {
+            remoteConfigUpdater.refreshFromRemote()
+            appUpdateChecker.checkForUpdates()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

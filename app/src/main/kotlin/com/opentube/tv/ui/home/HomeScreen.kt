@@ -22,12 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
@@ -35,6 +37,7 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.opentube.tv.OpenTubeApp
 import com.opentube.tv.data.model.VideoItem
 import com.opentube.tv.ui.home.components.ErrorBanner
 import com.opentube.tv.ui.home.components.TvTopSearchBar
@@ -44,7 +47,10 @@ import com.opentube.tv.ui.theme.TvBackground
 import com.opentube.tv.ui.theme.TvPrimaryRed
 import com.opentube.tv.ui.theme.TvPrimaryWhite
 import com.opentube.tv.ui.theme.TvSecondaryText
+import com.opentube.tv.ui.theme.TvSponsorAccent
 import com.opentube.tv.ui.theme.TvSurface
+import com.opentube.tv.ui.theme.TvSurfaceElevated
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -54,6 +60,11 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val app = LocalContext.current.applicationContext as OpenTubeApp
+    val availableUpdate by app.appUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
+    val isDownloadingUpdate by app.appUpdateChecker.isDownloading.collectAsStateWithLifecycle()
+    val updateError by app.appUpdateChecker.updateError.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
     val searchPillFocusRequester = remember { FocusRequester() }
@@ -84,6 +95,55 @@ fun HomeScreen(
             onAccountClick = onAccountClick,
             searchPillFocusRequester = searchPillFocusRequester
         )
+
+        if (availableUpdate != null) {
+            val update = availableUpdate!!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 40.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TvSurfaceElevated)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Update available: OpenTube TV v${update.versionName}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TvSponsorAccent
+                    )
+                    if (!updateError.isNullOrBlank()) {
+                        Text(
+                            text = updateError!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TvSecondaryText
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = {
+                        if (!isDownloadingUpdate) {
+                            scope.launch { app.appUpdateChecker.downloadAndInstall(update) }
+                        }
+                    },
+                    enabled = !isDownloadingUpdate,
+                    colors = ButtonDefaults.colors(
+                        containerColor = TvPrimaryRed,
+                        contentColor = Color.White,
+                        focusedContainerColor = TvPrimaryWhite,
+                        focusedContentColor = Color.Black
+                    )
+                ) {
+                    Text(
+                        text = if (isDownloadingUpdate) "Downloading..." else "Install Update",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+        }
 
         Text(
             text = uiState.activeSectionTitle,

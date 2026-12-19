@@ -1,0 +1,19 @@
+{
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+  "innerTubeClientName": "ANDROID_VR",
+  "innerTubeClientId": "28",
+  "innerTubeClientVersion": "1.60.19",
+  "innerTubeUserAgent": "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+  "androidSdkVersion": 32,
+  "osName": "Android",
+  "osVersion": "12L",
+  "adUrlBlocklist": [
+    "adformat=",
+    "ad_type=",
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "pagead/",
+    "ctier=a"
+  ]
+}

@@ -75,6 +75,13 @@ To unlock **Subscriptions**, **Liked Videos**, and account-synced **For You** fe
 
 ---
 
+## Auto-Update & Remote Hot-Patching
+
+- **Instant YouTube API / Header Fixes (No Rebuild Needed):** On startup, OpenTube TV silently checks [`config/innertube_override.json`](config/innertube_override.json) on GitHub and caches the latest User-Agent / InnerTube client version / ad-blocklist patterns. If YouTube rotates a check, edit that single JSON file on GitHub and every TV picks it up automatically on next launch.
+- **In-App APK Updates:** On startup, OpenTube TV checks the latest [GitHub Release](https://github.com/G-Sury-A/opentube-tv/releases/latest). When a newer release tag (e.g. `v1.2.0`) with an `.apk` asset is published, an **Install Update** banner appears on the Home screen and opens the Android TV installer directly.
+
+---
+
 ## Customization
 
 All tunable constants are isolated in three clean files:
