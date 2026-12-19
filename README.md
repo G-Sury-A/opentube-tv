@@ -1,0 +1,100 @@
+# OpenTube TV
+
+A lightweight, native, **ad-free YouTube client for Android TV** built with **Jetpack Compose for TV** and **AndroidX Media3 (ExoPlayer)** — with built-in **SponsorBlock**, **For You** recommendations, **Watch History resume**, **YouTube link handling**, and optional **multi-account Google TV OAuth sign-in**.
+
+---
+
+## Features
+
+- **Zero Ads & Clean Streams:** Extracts direct adaptive video/audio streams using [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) with a modular InnerTube (`/youtubei/v1/player`) fallback — ignoring ad pods and `adPlacements`.
+- **Smooth Hardware-Friendly Playback:** Media3 `MergingMediaSource` pairs video-only + Opus/AAC audio tracks, caps **Auto** quality to your TV's display resolution (no choppy 4K decode on 1080p TVs), and prioritizes **H.264 / VP9** over **AV1** for older Android TV devices.
+- **SponsorBlock Auto-Skip:** Automatically queries SponsorBlock (`sponsor`, `selfpromo`, `interaction`, `intro`, `outro`) in the background without blocking playback and skips sponsored segments with a subtle toast.
+- **10-Foot D-Pad UI:** Built for TV remotes — zero touch-only patterns, clear focus rings, non-trapping D-pad search bar, and tabs for **For You** *(default)*, **Home**, **Music**, **Gaming**, **Subs**, **Liked**, and **History**.
+- **Optional Multi-Account Google Sign-In:** Official Google OAuth 2.0 **TV & Limited-Input Device** flow with a scannable **QR code** (no password typing on TV). Add, switch, or remove multiple accounts; all credentials and tokens are encrypted with **Android Keystore (AES-256/GCM)**.
+- **Local Watch History & Resume:** Automatically saves progress locally and resumes videos where you left off.
+- **Default YouTube Link Handler:** Opens `youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, and `vnd.youtube:` links directly in the player.
+
+---
+
+## Easy Install (Android TV)
+
+### Prerequisites on Your TV
+1. Go to **Settings → System → About** and tap **Android TV OS build** **7 times** to unlock Developer Options.
+2. Go to **Settings → System → Developer options** and turn on **USB debugging** (or **Wireless debugging**).
+3. Find your TV's IP address under **Settings → Network & Internet** (e.g. `192.168.1.42`).
+
+### Option 1 — One-Command Build & Install over Wi-Fi
+Requires **JDK 17** and the **Android SDK** (`compileSdk 36`, `minSdk 26`).
+
+```bash
+git clone https://github.com/G-Sury-A/opentube-tv.git
+cd opentube-tv
+chmod +x gradlew install.sh
+./install.sh 192.168.1.42
+```
+
+Accept the **"Allow USB debugging?"** prompt on your TV when it appears. OpenTube TV will install and launch straight onto the **For You** tab.
+
+### Option 2 — Manual Build & Sideload
+```bash
+./gradlew assembleDebug
+```
+Then install `app/build/outputs/apk/debug/app-debug.apk` using:
+- **ADB:** `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+- **No PC:** Copy the APK to a USB drive or send it with **Send Files to TV**, then open it on your TV to install.
+
+### Set as Default YouTube App
+Open any `youtube.com` or `youtu.be` link on your TV and select **OpenTube TV → Always**.
+
+---
+
+## Optional: Enable Google Sign-In (Multi-Account)
+
+OpenTube TV works **out of the box without signing in**.  
+To unlock **Subscriptions**, **Liked Videos**, and account-synced **For You** feeds, bring your own free Google Cloud OAuth credentials (no credentials are bundled in this repo):
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create/select a project.
+2. Go to **APIs & Services → Library** and enable **YouTube Data API v3**.
+3. Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
+   - Application type: **TVs and Limited Input devices**
+4. Open **OpenTube TV → Sign In** and paste your **Client ID** and **Client Secret** directly on the TV (stored encrypted via Android Keystore) — or set them in `app/src/main/kotlin/com/opentube/tv/core/config/OAuthConfig.kt` before building.
+5. Scan the **QR code** with your phone to sign in. Use **Account → + Add Another Account** anytime to add more accounts.
+
+> **Privacy Note:** Only the read-only `youtube.readonly` scope is requested. All tokens stay encrypted locally on your TV inside Android Keystore.
+
+---
+
+## Remote / D-Pad Controls
+
+| Key | Action (Overlay Hidden) | Action (Overlay Visible) |
+| :--- | :--- | :--- |
+| **OK / Center / Enter** | Play / Pause (briefly shows overlay) | Activate focused button |
+| **Left / Right** | Seek `-10s` / `+10s` (stacks on repeat) | Move between controls |
+| **Up / Down** | Show player controls & quality menu | Navigate controls / quality row |
+| **Back / Escape** | Exit player & release ExoPlayer | Close quality menu / hide overlay |
+
+---
+
+## Customization
+
+All tunable constants are isolated in three clean files:
+- **InnerTube / User-Agent / Client Versions:** `app/src/main/kotlin/com/opentube/tv/core/config/InnerTubeConfig.kt`
+- **SponsorBlock Categories & Messages:** `app/src/main/kotlin/com/opentube/tv/core/config/SponsorBlockConfig.kt`
+- **Google OAuth Device Flow Endpoints:** `app/src/main/kotlin/com/opentube/tv/core/config/OAuthConfig.kt`
+
+---
+
+## Tech Stack
+- **Language:** Kotlin, Coroutines & Flow
+- **UI:** Jetpack Compose for TV (`androidx.tv:tv-material`), Navigation Compose, Coil 3
+- **Player:** AndroidX Media3 (`media3-exoplayer`, `media3-exoplayer-dash`, `media3-exoplayer-hls`, `media3-ui`)
+- **Extraction & Networking:** NewPipeExtractor, OkHttp, Kotlinx Serialization, ZXing QR
+- **Compatibility:** `minSdk 26`, `targetSdk 35`, `compileSdk 36`, Java 17 + NIO Core Library Desugaring
+
+---
+
+## Disclaimer
+OpenTube TV is an independent open-source project and is not affiliated with or endorsed by Google LLC or YouTube. Users are responsible for complying with applicable terms of service and local laws.
+
+## License
+[MIT](LICENSE)

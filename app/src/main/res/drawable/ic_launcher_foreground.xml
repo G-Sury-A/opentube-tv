@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle drop shadow beneath screen mark -->
+    <path
+        android:fillColor="#44000000"
+        android:pathData="M34,37 L74,37 Q83,37 83,46 L83,68 Q83,77 74,77 L34,77 Q25,77 25,68 L25,46 Q25,37 34,37 Z" />
+
+    <!-- Outer rounded cinema pill (safe zone centered) -->
+    <path android:pathData="M34,34 L74,34 Q83,34 83,43 L83,65 Q83,74 74,74 L34,74 Q25,74 25,65 L25,43 Q25,34 34,34 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="83"
+                android:endY="74"
+                android:startX="25"
+                android:startY="34"
+                android:type="linear">
+                <item android:color="#FF3B30" android:offset="0.0" />
+                <item android:color="#C9160E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top highlight rim -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M34,34 L74,34 Q83,34 83,43 L83,46 Q83,37 74,37 L34,37 Q25,37 25,46 L25,43 Q25,34 34,34 Z" />
+
+    <!-- Crisp white play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M47,44 L66,54 L47,64 Z" />
+
+    <!-- Emerald ad-free status spark badge -->
+    <path
+        android:fillColor="#0A0C12"
+        android:pathData="M79,28 A7.5,7.5 0 1,0 79,43 A7.5,7.5 0 1,0 79,28 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M79,30.5 A5,5 0 1,0 79,40.5 A5,5 0 1,0 79,30.5 Z" />
+</vector>

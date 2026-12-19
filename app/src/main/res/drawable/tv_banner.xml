@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Dark cinematic gradient backdrop -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#1A1116" android:offset="0.0" />
+                <item android:color="#0C0F16" android:offset="0.55" />
+                <item android:color="#090B10" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Radial crimson glow centered behind the play emblem -->
+    <path android:pathData="M160,10 A80,80 0 1,0 160,170 A80,80 0 1,0 160,10 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="160"
+                android:centerY="84"
+                android:gradientRadius="92"
+                android:type="radial">
+                <item android:color="#66E62117" android:offset="0.0" />
+                <item android:color="#00E62117" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Shadow behind rounded emblem -->
+    <path
+        android:fillColor="#55000000"
+        android:pathData="M116,49 L204,49 Q222,49 222,67 L222,107 Q222,125 204,125 L116,125 Q98,125 98,107 L98,67 Q98,49 116,49 Z" />
+
+    <!-- Main rounded red cinema screen emblem -->
+    <path android:pathData="M116,44 L204,44 Q222,44 222,62 L222,102 Q222,120 204,120 L116,120 Q98,120 98,102 L98,62 Q98,44 116,44 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="222"
+                android:endY="120"
+                android:startX="98"
+                android:startY="44"
+                android:type="linear">
+                <item android:color="#FF3B30" android:offset="0.0" />
+                <item android:color="#C9160E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy top bevel -->
+    <path
+        android:fillColor="#2AFFFFFF"
+        android:pathData="M116,44 L204,44 Q222,44 222,62 L222,67 Q222,49 204,49 L116,49 Q98,49 98,67 L98,62 Q98,44 116,44 Z" />
+
+    <!-- Crisp white play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M146,64 L182,82 L146,100 Z" />
+
+    <!-- Emerald ad-free dot badge -->
+    <path
+        android:fillColor="#0C0F16"
+        android:pathData="M214,35 A12,12 0 1,0 214,59 A12,12 0 1,0 214,35 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M214,39 A8,8 0 1,0 214,55 A8,8 0 1,0 214,39 Z" />
+
+    <!-- Minimal sleek underline accent bar beneath emblem -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M128,140 h64 a3,3 0 0,1 0,6 h-64 a3,3 0 0,1 0,-6 z" />
+    <path
+        android:fillColor="#FF3B30"
+        android:pathData="M148,140 h24 a3,3 0 0,1 0,6 h-24 a3,3 0 0,1 0,-6 z" />
+</vector>
