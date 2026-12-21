@@ -24,6 +24,7 @@ import com.opentube.tv.core.config.InnerTubeConfig
 import com.opentube.tv.data.extractor.StreamError
 import com.opentube.tv.data.extractor.StreamRepository
 import com.opentube.tv.data.extractor.StreamResult
+import com.opentube.tv.data.history.UserAffinityStore
 import com.opentube.tv.data.history.WatchHistoryStore
 import com.opentube.tv.data.model.QualityOption
 import com.opentube.tv.data.model.SelectedPlaybackSource
@@ -64,7 +65,8 @@ class PlayerViewModel(
     appContext: Context,
     private val streamRepository: StreamRepository,
     private val sponsorBlockRepository: SponsorBlockRepository,
-    private val watchHistoryStore: WatchHistoryStore
+    private val watchHistoryStore: WatchHistoryStore,
+    private val userAffinityStore: UserAffinityStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -538,6 +540,13 @@ class PlayerViewModel(
             positionMs = pos,
             durationMs = dur
         )
+        userAffinityStore.recordVideoWatch(
+            videoId = state.videoId,
+            channelName = state.channelName,
+            title = state.title,
+            positionMs = pos,
+            durationMs = dur
+        )
     }
 
     private fun checkAndSkipSponsorSegment(positionMs: Long) {
@@ -587,7 +596,8 @@ class PlayerViewModel(
         private val appContext: Context,
         private val streamRepository: StreamRepository,
         private val sponsorBlockRepository: SponsorBlockRepository,
-        private val watchHistoryStore: WatchHistoryStore
+        private val watchHistoryStore: WatchHistoryStore,
+        private val userAffinityStore: UserAffinityStore
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -595,7 +605,8 @@ class PlayerViewModel(
                 appContext,
                 streamRepository,
                 sponsorBlockRepository,
-                watchHistoryStore
+                watchHistoryStore,
+                userAffinityStore
             ) as T
         }
     }

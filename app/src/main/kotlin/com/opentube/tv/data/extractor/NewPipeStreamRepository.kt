@@ -3,64 +3,235 @@ package com.opentube.tv.data.extractor
 import android.util.Log
 import com.opentube.tv.core.config.InnerTubeConfig
 import com.opentube.tv.data.model.AudioTrackOption
+import com.opentube.tv.data.model.PagedVideos
 import com.opentube.tv.data.model.VideoItem
 import com.opentube.tv.data.model.VideoStreams
 import com.opentube.tv.data.model.VideoTrackOption
+import com.opentube.tv.data.ranking.RecommendationEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Primary [StreamRepository] powered by NewPipeExtractor for signature deobfuscation,
- * feed/search extraction, and ad-free stream parsing, with [InnerTubeFallbackClient]
- * as a backup for playback extraction.
+ * paginated feed/search extraction, true Shorts detection, and ad-free stream parsing,
+ * with [InnerTubeFallbackClient] as a backup for playback extraction.
  */
 class NewPipeStreamRepository(
     private val innerTubeFallback: InnerTubeFallbackClient
 ) : StreamRepository {
 
-    override suspend fun getTrendingFeed(): StreamResult<List<VideoItem>> = withContext(Dispatchers.IO) {
-        try {
-            val kioskExtractor = ServiceList.YouTube.kioskList.defaultKioskExtractor
-            kioskExtractor.fetchPage()
-            val items = kioskExtractor.initialPage.items
-                .filterIsInstance<StreamInfoItem>()
-                .mapNotNull { it.toVideoItem() }
+    private data class StoredPage(
+        val queryOrKiosk: String,
+        val page: Page,
+        val createdAtMs: Long = System.currentTimeMillis()
+    )
 
-            if (items.isEmpty()) {
-                StreamResult.Error(StreamError.ExtractionFailed("No trending videos returned."))
-            } else {
-                StreamResult.Success(items)
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "Trending feed extraction failed", t)
-            StreamResult.Error(mapThrowableToError(t))
+    private val pageStore = ConcurrentHashMap<String, StoredPage>()
+    private val channelInfoCache = ConcurrentHashMap<String, Pair<String, String>>() // normalizedName -> (channelUrl, displayName)
+
+    override suspend fun getTrendingFeed(): StreamResult<List<VideoItem>> {
+        return when (val paged = getTrendingPaged(pageToken = null)) {
+            is StreamResult.Success -> StreamResult.Success(paged.data.items)
+            is StreamResult.Error -> paged
         }
     }
 
-    override suspend fun search(query: String): StreamResult<List<VideoItem>> = withContext(Dispatchers.IO) {
-        val cleanQuery = query.trim()
-        if (cleanQuery.isEmpty()) {
-            return@withContext getTrendingFeed()
+    override suspend fun getTrendingPaged(pageToken: String?): StreamResult<PagedVideos> =
+        withContext(Dispatchers.IO) {
+            try {
+                val kioskExtractor = ServiceList.YouTube.kioskList.defaultKioskExtractor
+                val infoPage = if (pageToken.isNullOrBlank()) {
+                    kioskExtractor.fetchPage()
+                    kioskExtractor.initialPage
+                } else {
+                    val stored = pageStore.remove(pageToken)
+                        ?: return@withContext StreamResult.Success(PagedVideos(emptyList(), null))
+                    kioskExtractor.getPage(stored.page)
+                }
+
+                val items = infoPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .mapNotNull { it.toVideoItem() }
+
+                val nextPage = infoPage.nextPage
+                val nextToken = if (infoPage.hasNextPage() && nextPage != null) {
+                    storeNextPage(TRENDING_KEY, nextPage)
+                } else {
+                    null
+                }
+
+                if (items.isEmpty() && pageToken.isNullOrBlank()) {
+                    StreamResult.Error(StreamError.ExtractionFailed("No trending videos returned."))
+                } else {
+                    StreamResult.Success(PagedVideos(items = items, nextPageToken = nextToken))
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Trending feed extraction failed (paged=${pageToken != null})", t)
+                StreamResult.Error(mapThrowableToError(t))
+            }
         }
 
-        try {
-            val searchExtractor = ServiceList.YouTube.getSearchExtractor(cleanQuery)
-            searchExtractor.fetchPage()
-            val items = searchExtractor.initialPage.items
-                .filterIsInstance<StreamInfoItem>()
-                .mapNotNull { it.toVideoItem() }
-
-            StreamResult.Success(items)
-        } catch (t: Throwable) {
-            Log.e(TAG, "Search extraction failed for query=$cleanQuery", t)
-            StreamResult.Error(mapThrowableToError(t))
+    override suspend fun search(query: String): StreamResult<List<VideoItem>> {
+        return when (val paged = searchPaged(query = query, pageToken = null)) {
+            is StreamResult.Success -> StreamResult.Success(paged.data.items)
+            is StreamResult.Error -> paged
         }
+    }
+
+    override suspend fun searchPaged(query: String, pageToken: String?): StreamResult<PagedVideos> =
+        withContext(Dispatchers.IO) {
+            val cleanQuery = query.trim()
+            if (cleanQuery.isEmpty()) {
+                return@withContext getTrendingPaged(pageToken)
+            }
+
+            try {
+                val searchExtractor = ServiceList.YouTube.getSearchExtractor(cleanQuery)
+                val infoPage = if (pageToken.isNullOrBlank()) {
+                    searchExtractor.fetchPage()
+                    searchExtractor.initialPage
+                } else {
+                    val stored = pageStore.remove(pageToken)
+                        ?: return@withContext StreamResult.Success(PagedVideos(emptyList(), null))
+                    searchExtractor.getPage(stored.page)
+                }
+
+                val items = infoPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .mapNotNull { it.toVideoItem() }
+
+                val nextPage = infoPage.nextPage
+                val nextToken = if (infoPage.hasNextPage() && nextPage != null) {
+                    storeNextPage("search:$cleanQuery", nextPage)
+                } else {
+                    null
+                }
+
+                StreamResult.Success(PagedVideos(items = items, nextPageToken = nextToken))
+            } catch (t: Throwable) {
+                Log.e(TAG, "Search extraction failed for query=$cleanQuery (paged=${pageToken != null})", t)
+                StreamResult.Error(mapThrowableToError(t))
+            }
+        }
+
+    override suspend fun getShortsForSeed(seedQuery: String, pageToken: String?): StreamResult<PagedVideos> =
+        withContext(Dispatchers.IO) {
+            val cleanSeed = seedQuery.trim()
+            val channelQuery = cleanSeed
+                .replace(Regex("(?i)#shorts?\\b"), "")
+                .replace(Regex("(?i)\\bshorts?\\b"), "")
+                .trim()
+
+            // Primary path: fetch REAL vertical Shorts from the channel's official YouTube Shorts tab.
+            if (channelQuery.isNotBlank()) {
+                try {
+                    val resolved = resolveChannelUrl(channelQuery)
+                    if (resolved != null) {
+                        val (channelUrl, channelDisplayName) = resolved
+                        val channelId = channelUrl
+                            .removePrefix("https://www.youtube.com/")
+                            .removePrefix("https://youtube.com/")
+                            .removePrefix("https://m.youtube.com/")
+                            .trim('/')
+                        val shortsTabExtractor = ServiceList.YouTube.getChannelTabExtractorFromId(
+                            channelId,
+                            ChannelTabs.SHORTS
+                        )
+                        val infoPage = if (pageToken.isNullOrBlank()) {
+                            shortsTabExtractor.fetchPage()
+                            shortsTabExtractor.initialPage
+                        } else {
+                            val stored = pageStore.remove(pageToken)
+                            if (stored != null && stored.queryOrKiosk.startsWith("shorts_tab:")) {
+                                shortsTabExtractor.getPage(stored.page)
+                            } else {
+                                null
+                            }
+                        }
+
+                        if (infoPage != null) {
+                            val items = infoPage.items
+                                .filterIsInstance<StreamInfoItem>()
+                                .mapNotNull {
+                                    it.toVideoItem(
+                                        forceShort = true,
+                                        fallbackChannelName = channelDisplayName
+                                    )
+                                }
+                            val nextPage = infoPage.nextPage
+                            val nextToken = if (infoPage.hasNextPage() && nextPage != null) {
+                                storeNextPage("shorts_tab:$channelUrl", nextPage)
+                            } else {
+                                null
+                            }
+                            Log.d(TAG, "Fetched ${items.size} real Shorts from $channelDisplayName Shorts tab")
+                            if (items.isNotEmpty()) {
+                                return@withContext StreamResult.Success(
+                                    PagedVideos(items = items, nextPageToken = nextToken)
+                                )
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Channel Shorts tab lookup failed for '$channelQuery', falling back to search", t)
+                }
+            }
+
+            // Fallback path: standard search filtered for Shorts-like items.
+            val effectiveQuery = if (cleanSeed.contains("short", ignoreCase = true)) {
+                cleanSeed
+            } else {
+                "$cleanSeed #shorts"
+            }
+            when (val result = searchPaged(effectiveQuery, pageToken)) {
+                is StreamResult.Success -> {
+                    val filteredShorts = result.data.items
+                        .filter { RecommendationEngine.isShortCandidate(it) }
+                        .map { item -> if (item.isShort) item else item.copy(isShort = true) }
+                    Log.d(TAG, "Shorts search fallback for '$effectiveQuery' returned ${filteredShorts.size}/${result.data.items.size} candidates")
+                    StreamResult.Success(
+                        PagedVideos(
+                            items = filteredShorts,
+                            nextPageToken = result.data.nextPageToken
+                        )
+                    )
+                }
+                is StreamResult.Error -> result
+            }
+        }
+
+    private fun resolveChannelUrl(query: String): Pair<String, String>? {
+        val key = RecommendationEngine.normalizeChannel(query)
+        channelInfoCache[key]?.let { return it }
+
+        val searchExtractor = ServiceList.YouTube.getSearchExtractor(
+            query,
+            listOf(YoutubeSearchQueryHandlerFactory.CHANNELS),
+            ""
+        )
+        searchExtractor.fetchPage()
+        val match = searchExtractor.initialPage.items
+            .filterIsInstance<ChannelInfoItem>()
+            .firstOrNull { !it.url.isNullOrBlank() }
+            ?: return null
+
+        val url = match.url.orEmpty().trimEnd('/')
+        val displayName = match.name.orEmpty().ifBlank { query }
+        val result = url to displayName
+        channelInfoCache[key] = result
+        return result
     }
 
     override suspend fun getFallbackStreams(videoId: String): StreamResult<VideoStreams> =
@@ -150,25 +321,69 @@ class NewPipeStreamRepository(
         }
     }
 
-    private fun StreamInfoItem.toVideoItem(): VideoItem? {
-        val id = AdStreamFilter.extractVideoId(url)
+    private fun storeNextPage(key: String, page: Page): String {
+        if (pageStore.size > MAX_STORED_PAGES) {
+            val cutoff = System.currentTimeMillis() - PAGE_TTL_MS
+            pageStore.entries.removeIf { it.value.createdAtMs < cutoff }
+            if (pageStore.size > MAX_STORED_PAGES) {
+                pageStore.clear()
+            }
+        }
+        val token = UUID.randomUUID().toString()
+        pageStore[token] = StoredPage(queryOrKiosk = key, page = page)
+        return token
+    }
+
+    private fun StreamInfoItem.toVideoItem(
+        forceShort: Boolean = false,
+        fallbackChannelName: String = ""
+    ): VideoItem? {
+        val rawUrl = url.orEmpty()
+        val id = AdStreamFilter.extractVideoId(rawUrl)
         if (id.isBlank()) return null
+
+        // Remember uploader URLs so future Shorts-tab fetches for user-watched channels skip search!
+        val upName = uploaderName.orEmpty().ifBlank { fallbackChannelName }
+        val upUrl = uploaderUrl.orEmpty().trimEnd('/')
+        if (upName.isNotBlank() && upUrl.startsWith("http")) {
+            val key = RecommendationEngine.normalizeChannel(upName)
+            if (key.isNotBlank() && channelInfoCache.size < 200) {
+                channelInfoCache.putIfAbsent(key, upUrl to upName)
+            }
+        }
+
         val bestThumbnail = thumbnails
             .sortedByDescending { it.width }
             .firstOrNull { it.url.isNotBlank() }
             ?.url
             ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 
+        val isLiveStream = streamType == StreamType.LIVE_STREAM ||
+            streamType == StreamType.AUDIO_LIVE_STREAM
+        val lowerTitle = name.orEmpty().lowercase()
+        val shortDetected = forceShort || (
+            !isLiveStream && (
+                isShortFormContent ||
+                    rawUrl.contains("/shorts/", ignoreCase = true) ||
+                    (duration in 1L..180L && (lowerTitle.contains("#shorts") || lowerTitle.contains("#short")))
+                )
+            )
+
+        val publishedEpochMs = runCatching {
+            uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli() ?: 0L
+        }.getOrDefault(0L)
+
         return VideoItem(
             id = id,
             title = name.orEmpty(),
-            channelName = uploaderName.orEmpty(),
+            channelName = upName,
             thumbnailUrl = bestThumbnail,
             durationSeconds = duration,
             viewCount = viewCount,
             publishedText = textualUploadDate.orEmpty(),
-            isLive = streamType == StreamType.LIVE_STREAM ||
-                streamType == StreamType.AUDIO_LIVE_STREAM
+            isLive = isLiveStream,
+            isShort = shortDetected,
+            publishedEpochMs = publishedEpochMs
         )
     }
 
@@ -191,5 +406,8 @@ class NewPipeStreamRepository(
 
     private companion object {
         const val TAG = "NewPipeStreamRepo"
+        const val TRENDING_KEY = "kiosk:trending"
+        const val MAX_STORED_PAGES = 80
+        const val PAGE_TTL_MS = 30 * 60 * 1000L
     }
 }

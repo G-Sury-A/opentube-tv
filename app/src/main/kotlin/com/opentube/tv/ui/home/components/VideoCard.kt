@@ -142,6 +142,7 @@ fun VideoCard(
                     text = video.title,
                     style = MaterialTheme.typography.titleMedium,
                     color = TvPrimaryWhite,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

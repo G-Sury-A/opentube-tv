@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Duration
+import java.time.Instant
 
 /**
  * Fetches authenticated YouTube Data API v3 feeds (Subscriptions & Liked Videos)
@@ -23,6 +24,11 @@ class YouTubeAccountRepository(
     private val json: Json,
     private val authRepository: GoogleAuthRepository
 ) {
+    @Volatile
+    private var cachedSubscribedChannelNames: List<String> = emptyList()
+
+    fun getCachedSubscribedChannelNames(): List<String> = cachedSubscribedChannelNames
+
     suspend fun getSubscriptionVideos(): StreamResult<List<VideoItem>> = withContext(Dispatchers.IO) {
         val token = authRepository.getValidAccessToken()
             ?: return@withContext StreamResult.Error(
@@ -30,11 +36,15 @@ class YouTubeAccountRepository(
             )
 
         try {
-            val subsUrl = "${OAuthConfig.YOUTUBE_DATA_API_BASE}/subscriptions?part=snippet&mine=true&maxResults=20&order=relevance"
+            val subsUrl = "${OAuthConfig.YOUTUBE_DATA_API_BASE}/subscriptions?part=snippet&mine=true&maxResults=25&order=relevance"
             val subsResp = authenticatedGet<SubscriptionsResponse>(subsUrl, token)
                 ?: return@withContext StreamResult.Error(
                     StreamError.ExtractionFailed("Failed to load subscriptions from YouTube Data API.")
                 )
+
+            cachedSubscribedChannelNames = subsResp.items
+                .mapNotNull { it.snippet.title?.takeIf { title -> title.isNotBlank() } }
+                .distinct()
 
             val uploadPlaylistIds = subsResp.items.mapNotNull { item ->
                 val channelId = item.snippet.resourceId.channelId ?: return@mapNotNull null
@@ -125,6 +135,12 @@ class YouTubeAccountRepository(
             ?: snippet.thumbnails.default?.url
             ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
         val durationSec = parseIsoDurationSeconds(contentDetails?.duration.orEmpty())
+        val publishedMs = runCatching {
+            if (snippet.publishedAt.isNotBlank()) Instant.parse(snippet.publishedAt).toEpochMilli() else 0L
+        }.getOrDefault(0L)
+        val isLiveStream = snippet.liveBroadcastContent == "live"
+        val isShortClip = !isLiveStream && durationSec in 1L..180L &&
+            (durationSec <= 65L || snippet.title.contains("#short", ignoreCase = true))
         return VideoItem(
             id = id,
             title = snippet.title,
@@ -133,7 +149,10 @@ class YouTubeAccountRepository(
             durationSeconds = durationSec,
             viewCount = statistics?.viewCount?.toLongOrNull() ?: 0L,
             publishedText = snippet.publishedAt.take(10),
-            isLive = snippet.liveBroadcastContent == "live"
+            isLive = isLiveStream,
+            isShort = isShortClip,
+            likeCount = statistics?.likeCount?.toLongOrNull() ?: -1L,
+            publishedEpochMs = publishedMs
         )
     }
 
@@ -149,7 +168,10 @@ class YouTubeAccountRepository(
     private data class SubscriptionItem(val snippet: SubscriptionSnippet)
 
     @Serializable
-    private data class SubscriptionSnippet(val resourceId: ResourceId)
+    private data class SubscriptionSnippet(
+        val title: String? = null,
+        val resourceId: ResourceId
+    )
 
     @Serializable
     private data class ResourceId(
@@ -212,7 +234,10 @@ class YouTubeAccountRepository(
     private data class VideoContentDetails(val duration: String? = null)
 
     @Serializable
-    private data class VideoStatistics(val viewCount: String? = null)
+    private data class VideoStatistics(
+        val viewCount: String? = null,
+        val likeCount: String? = null
+    )
 
     private companion object {
         const val TAG = "YouTubeAccountRepo"

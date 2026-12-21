@@ -10,7 +10,10 @@ data class VideoItem(
     val durationSeconds: Long,
     val viewCount: Long,
     val publishedText: String = "",
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val isShort: Boolean = false,
+    val likeCount: Long = -1L,
+    val publishedEpochMs: Long = 0L
 ) {
     fun formattedDuration(): String {
         if (isLive) return "LIVE"

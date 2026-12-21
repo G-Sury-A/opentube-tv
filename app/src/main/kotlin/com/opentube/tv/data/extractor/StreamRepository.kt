@@ -1,5 +1,6 @@
 package com.opentube.tv.data.extractor
 
+import com.opentube.tv.data.model.PagedVideos
 import com.opentube.tv.data.model.VideoItem
 import com.opentube.tv.data.model.VideoStreams
 
@@ -28,7 +29,10 @@ sealed interface StreamResult<out T> {
 
 interface StreamRepository {
     suspend fun getTrendingFeed(): StreamResult<List<VideoItem>>
+    suspend fun getTrendingPaged(pageToken: String? = null): StreamResult<PagedVideos>
     suspend fun search(query: String): StreamResult<List<VideoItem>>
+    suspend fun searchPaged(query: String, pageToken: String? = null): StreamResult<PagedVideos>
+    suspend fun getShortsForSeed(seedQuery: String, pageToken: String? = null): StreamResult<PagedVideos>
     suspend fun getStreams(videoId: String): StreamResult<VideoStreams>
     suspend fun getFallbackStreams(videoId: String): StreamResult<VideoStreams> = getStreams(videoId)
 }

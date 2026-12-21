@@ -15,8 +15,11 @@ import com.opentube.tv.data.auth.GoogleAuthRepository
 import com.opentube.tv.data.auth.TokenStore
 import com.opentube.tv.data.extractor.InnerTubeFallbackClient
 import com.opentube.tv.data.extractor.NewPipeStreamRepository
+import com.opentube.tv.data.extractor.SearchSuggestionsRepository
 import com.opentube.tv.data.extractor.StreamRepository
+import com.opentube.tv.data.history.UserAffinityStore
 import com.opentube.tv.data.history.WatchHistoryStore
+import com.opentube.tv.data.shorts.ShortsQueueHolder
 import com.opentube.tv.data.sponsorblock.SponsorBlockRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +48,15 @@ class OpenTubeApp : Application(), SingletonImageLoader.Factory {
         private set
 
     lateinit var watchHistoryStore: WatchHistoryStore
+        private set
+
+    lateinit var userAffinityStore: UserAffinityStore
+        private set
+
+    lateinit var searchSuggestionsRepository: SearchSuggestionsRepository
+        private set
+
+    lateinit var shortsQueueHolder: ShortsQueueHolder
         private set
 
     lateinit var remoteConfigUpdater: RemoteConfigUpdater
@@ -101,6 +113,16 @@ class OpenTubeApp : Application(), SingletonImageLoader.Factory {
             context = this,
             json = NetworkModule.json
         )
+        userAffinityStore = UserAffinityStore(
+            context = this,
+            json = NetworkModule.json
+        )
+        userAffinityStore.seedFromWatchHistoryIfEmpty(watchHistoryStore.history.value)
+        searchSuggestionsRepository = SearchSuggestionsRepository(
+            client = NetworkModule.okHttpClient,
+            json = NetworkModule.json
+        )
+        shortsQueueHolder = ShortsQueueHolder()
 
         // Check for remote InnerTube config overrides & newer GitHub releases asynchronously.
         appScope.launch {

@@ -9,7 +9,10 @@ A lightweight, native, **ad-free YouTube client for Android TV** built with **Je
 - **Zero Ads & Clean Streams:** Extracts direct adaptive video/audio streams using [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) with a modular InnerTube (`/youtubei/v1/player`) fallback — ignoring ad pods and `adPlacements`.
 - **Smooth Hardware-Friendly Playback:** Media3 `MergingMediaSource` pairs video-only + Opus/AAC audio tracks, caps **Auto** quality to your TV's display resolution (no choppy 4K decode on 1080p TVs), and prioritizes **H.264 / VP9** over **AV1** for older Android TV devices.
 - **SponsorBlock Auto-Skip:** Automatically queries SponsorBlock (`sponsor`, `selfpromo`, `interaction`, `intro`, `outro`) in the background without blocking playback and skips sponsored segments with a subtle toast.
-- **10-Foot D-Pad UI:** Built for TV remotes — zero touch-only patterns, clear focus rings, non-trapping D-pad search bar, and tabs for **For You** *(default)*, **Home**, **Music**, **Gaming**, **Subs**, **Liked**, and **History**.
+- **10-Foot D-Pad UI:** Collapsible left side panel for **Sign In**, **Search**, **For You** *(default)*, **Home**, **Shorts**, **Music**, **Gaming**, **Subs**, **Liked**, **History**, and **Refresh** — zero touch-only patterns and crisp focus rings.
+- **Dedicated Search with Live Suggestions:** Two-pane Search with YouTube autocomplete suggestions (plus recent/personalized picks) that auto-collapses into a full-width results grid once submitted, keeping a compact Search pill at top-left to edit or start a new search.
+- **Endless For You & True Scrollable Shorts:** Endless pagination across **For You**, **Home**, **Music**, **Gaming**, and **Search**. **For You** inserts a vertical **Shorts** shelf after every two video rows, backed by real YouTube channel Shorts tabs, and opens a minimal centered vertical Shorts player (`Up`/`Down` to scroll, `OK` to play/pause, `Left`/`Right` to seek ±5s).
+- **Personalized Ranking & Engagement Weighting:** Learns per-channel long-form vs. Shorts watch habits locally (boosting channels whose Shorts you watch more than their long-form videos) and ranks Search by relevance first, personalization second, and views/engagement third.
 - **Optional Multi-Account Google Sign-In:** Official Google OAuth 2.0 **TV & Limited-Input Device** flow with a scannable **QR code** (no password typing on TV). Add, switch, or remove multiple accounts; all credentials and tokens are encrypted with **Android Keystore (AES-256/GCM)**.
 - **Local Watch History & Resume:** Automatically saves progress locally and resumes videos where you left off.
 - **Default YouTube Link Handler:** Opens `youtube.com`, `m.youtube.com`, `music.youtube.com`, `youtu.be`, and `vnd.youtube:` links directly in the player.
@@ -84,8 +87,9 @@ To unlock **Subscriptions**, **Liked Videos**, and account-synced **For You** fe
 
 ## Customization
 
-All tunable constants are isolated in three clean files:
+All tunable constants are isolated in four clean files:
 - **InnerTube / User-Agent / Client Versions:** `app/src/main/kotlin/com/opentube/tv/core/config/InnerTubeConfig.kt`
+- **Recommendations / Search Weights / Shorts Channels:** `app/src/main/kotlin/com/opentube/tv/core/config/RecommendationConfig.kt`
 - **SponsorBlock Categories & Messages:** `app/src/main/kotlin/com/opentube/tv/core/config/SponsorBlockConfig.kt`
 - **Google OAuth Device Flow Endpoints:** `app/src/main/kotlin/com/opentube/tv/core/config/OAuthConfig.kt`
 
