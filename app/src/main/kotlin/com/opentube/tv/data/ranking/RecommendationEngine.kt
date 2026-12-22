@@ -286,6 +286,23 @@ object RecommendationEngine {
             0.0
         }
 
+        // Extra weighting for repeatedly watched channels (totalWatchCount >= 2 or shortsWatchCount >= 2).
+        val repeatedWatchBonus = if (affinity != null && affinity.totalWatchCount >= 2) {
+            val decayedRepeats = (affinity.totalWatchCount - 1) *
+                decayFactor(maxOf(affinity.lastShortWatchMs, affinity.lastVideoWatchMs), nowMs)
+            (ln(1.0 + decayedRepeats) / ln(8.0)).coerceIn(0.0, 1.0) *
+                RecommendationConfig.SHORTS_REPEATED_WATCH_BOOST
+        } else {
+            0.0
+        }
+
+        // Extra weighting when the user is both subscribed AND repeatedly watches this channel.
+        val subAndRepeatBonus = if (isSubscribed && affinity != null && affinity.totalWatchCount >= 2) {
+            0.12
+        } else {
+            0.0
+        }
+
         val legacyBoost = if (isLegacyEnglish) RecommendationConfig.SHORTS_LEGACY_CHANNEL_BOOST else 0.0
         val subBoost = if (isSubscribed) RecommendationConfig.SHORTS_SUBSCRIPTION_BOOST else 0.0
         val topicScore = topicOverlapScore(short.title, snapshot, nowMs)
@@ -295,6 +312,7 @@ object RecommendationEngine {
         val lowViewPenalty = if (
             short.viewCount in 1L until 5_000L &&
             (affinity == null || affinity.totalWatchCount == 0) &&
+            !isSubscribed &&
             !isLegacyEnglish
         ) {
             RecommendationConfig.SHORTS_LOW_VIEW_PENALTY
@@ -307,6 +325,8 @@ object RecommendationEngine {
             legacyBoost +
                 RecommendationConfig.SHORTS_USER_CHANNEL_AFFINITY_WEIGHT * channelAffinityScore +
                 shortsPreferenceBonus +
+                repeatedWatchBonus +
+                subAndRepeatBonus +
                 RecommendationConfig.SHORTS_QUALITY_WEIGHT * quality +
                 RecommendationConfig.SHORTS_TOPIC_OVERLAP_WEIGHT * topicScore +
                 subBoost +
@@ -359,10 +379,13 @@ object RecommendationEngine {
             }
 
         val interleaved = mutableListOf<VideoItem>()
-        // Mix legacy English reliable Shorts and user high-quality Shorts right from slot #1.
-        while (legacyPool.isNotEmpty() || userPool.isNotEmpty()) {
+        // Give subscribed & repeatedly watched channels the bigger share (2:1 vs legacy English anchor).
+        val userRatio = RecommendationConfig.SHORTS_USER_TO_LEGACY_INTERLEAVE_RATIO
+        while (userPool.isNotEmpty() || legacyPool.isNotEmpty()) {
+            repeat(userRatio) {
+                if (userPool.isNotEmpty()) interleaved.add(userPool.removeFirst())
+            }
             if (legacyPool.isNotEmpty()) interleaved.add(legacyPool.removeFirst())
-            if (userPool.isNotEmpty()) interleaved.add(userPool.removeFirst())
         }
         while (otherPool.isNotEmpty()) {
             interleaved.add(otherPool.removeFirst())
@@ -605,24 +628,39 @@ object RecommendationEngine {
 
     fun buildShortsSeeds(snapshot: UserAffinitySnapshot): List<String> {
         val seeds = LinkedHashSet<String>()
-        // 1. User channels whose Shorts are viewed MORE than their long-form videos come first!
+        val subscribedKeys = snapshot.subscribedChannels
+
+        // 1. Subscribed & repeatedly watched (or Shorts-preferred) channels get highest priority.
         snapshot.channels.values
-            .filter { it.isShortsPreferred }
-            .sortedByDescending { it.shortsPreferenceRatio * (1.0 + it.shortsWatchCount) }
-            .take(4)
+            .filter { affinity ->
+                val isSub = normalizeChannel(affinity.channelName) in subscribedKeys
+                isSub || affinity.isShortsPreferred || affinity.totalWatchCount >= 2
+            }
+            .sortedByDescending { affinity ->
+                val isSub = if (normalizeChannel(affinity.channelName) in subscribedKeys) 10.0 else 0.0
+                val repeat = if (affinity.totalWatchCount >= 2) 5.0 else 0.0
+                val shortsPref = if (affinity.isShortsPreferred) 4.0 else 0.0
+                isSub + repeat + shortsPref + affinity.totalWatchCount * (0.5 + affinity.shortsPreferenceRatio)
+            }
+            .take(6)
             .forEach { seeds.add("${it.channelName} #shorts") }
 
-        // 2. Mix in curated reliable legacy English channels.
+        // 2. Remaining subscribed channels (even if not watched in OpenTube yet).
+        snapshot.subscribedChannelDisplayNames
+            .filter { it.isNotBlank() }
+            .take(5)
+            .forEach { seeds.add("$it #shorts") }
+
+        // 3. Mix in curated reliable legacy English channels for discovery / cold-start variety.
         RecommendationConfig.LEGACY_ENGLISH_SHORTS_SEEDS.take(6).forEach { seeds.add(it) }
 
-        // 3. Other channels normally viewed by the user.
+        // 4. Any other channels watched by the user once.
         snapshot.channels.values
-            .filterNot { it.isShortsPreferred }
             .sortedByDescending { it.totalWatchCount }
             .take(3)
             .forEach { seeds.add("${it.channelName} #shorts") }
 
-        // 4. Add remaining legacy seeds so endless scrolling stays diverse.
+        // 5. Remaining legacy English seeds so endless scrolling stays diverse.
         RecommendationConfig.LEGACY_ENGLISH_SHORTS_SEEDS.drop(6).forEach { seeds.add(it) }
 
         return seeds.toList()

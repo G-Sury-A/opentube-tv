@@ -124,8 +124,9 @@ class OpenTubeApp : Application(), SingletonImageLoader.Factory {
         )
         shortsQueueHolder = ShortsQueueHolder()
 
-        // Check for remote InnerTube config overrides & newer GitHub releases asynchronously.
+        // Clean stale update APKs, refresh InnerTube overrides, and check for newer releases asynchronously.
         appScope.launch {
+            appUpdateChecker.cleanupStaleDownloads()
             remoteConfigUpdater.refreshFromRemote()
             appUpdateChecker.checkForUpdates()
         }

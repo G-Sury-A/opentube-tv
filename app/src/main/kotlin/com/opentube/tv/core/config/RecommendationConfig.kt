@@ -31,15 +31,19 @@ object RecommendationConfig {
     const val VIDEO_QUALITY_WEIGHT = 0.22
     const val VIDEO_FRESHNESS_WEIGHT = 0.10
 
-    // Shorts shelf scoring weights (explicitly favors Shorts-heavy channels + legacy English channels)
-    const val SHORTS_LEGACY_CHANNEL_BOOST = 0.30
-    const val SHORTS_USER_CHANNEL_AFFINITY_WEIGHT = 0.34
+    // Shorts shelf scoring weights (subscribed & repeatedly watched get the bigger share,
+    // mixed with trusted English legacy channels for discovery).
+    const val SHORTS_SUBSCRIPTION_BOOST = 0.36
+    const val SHORTS_USER_CHANNEL_AFFINITY_WEIGHT = 0.46
+    const val SHORTS_REPEATED_WATCH_BOOST = 0.24
     const val SHORTS_PREFERENCE_RATIO_BOOST = 0.32
-    const val SHORTS_QUALITY_WEIGHT = 0.26
-    const val SHORTS_SUBSCRIPTION_BOOST = 0.15
+    const val SHORTS_LEGACY_CHANNEL_BOOST = 0.20
+    const val SHORTS_QUALITY_WEIGHT = 0.24
     const val SHORTS_TOPIC_OVERLAP_WEIGHT = 0.14
     const val SHORTS_ENGLISH_BONUS = 0.08
     const val SHORTS_LOW_VIEW_PENALTY = 0.20
+    // Interleave ratio on Shorts shelves when user/subscribed Shorts exist: 2 user/subbed : 1 legacy.
+    const val SHORTS_USER_TO_LEGACY_INTERLEAVE_RATIO = 2
 
     // Diversity control: max cards from the same channel inside a rolling window
     const val MAX_PER_CHANNEL_IN_WINDOW = 2

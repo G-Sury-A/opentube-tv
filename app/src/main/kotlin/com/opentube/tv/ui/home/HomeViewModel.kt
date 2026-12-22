@@ -340,8 +340,8 @@ class HomeViewModel(
                 is StreamResult.Error -> if (lastError == null) lastError = trending.error
             }
 
-            // 4. Fetch opening Shorts shelf from multiple distinct legacy English & user shorts-heavy channels.
-            rawShorts.addAll(fetchShortsFromNextSeeds(maxSeeds = 4))
+            // 4. Fetch opening Shorts shelf from multiple distinct subscribed/watched + legacy English channels.
+            rawShorts.addAll(fetchShortsFromNextSeeds(maxSeeds = 6))
 
             val rankedVideos = RecommendationEngine.rankVideos(
                 candidates = rawVideos.filter { seenVideoIds.add(it.id) },

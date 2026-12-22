@@ -202,11 +202,58 @@ class RecommendationEngineTest {
 
         val ranked = RecommendationEngine.rankAndInterleaveShorts(candidates, snapshot, nowMs = nowMs)
         assertTrue(ranked.size == 4)
-        // First two slots should mix one legacy reliable English channel and one user-viewed channel.
+        // First two slots should prioritize user/subscribed channel alongside legacy reliable English channel.
         val topTwoIds = ranked.take(2).map { it.id }.toSet()
         assertTrue("user1" in topTwoIds)
         assertTrue("legacy1" in topTwoIds || "legacy2" in topTwoIds)
         assertEquals("other1", ranked.last().id)
+    }
+
+    @Test
+    fun rankAndInterleaveShorts_givesSubscribedAndRepeatedChannelsBiggerShareThanLegacy() {
+        val snapshot = UserAffinitySnapshot(
+            channels = mapOf(
+                "sub creator a" to ChannelAffinity(
+                    channelName = "Sub Creator A",
+                    videoWatchCount = 2,
+                    videoCompletionSum = 1.6,
+                    lastVideoWatchMs = nowMs,
+                    shortsWatchCount = 5,
+                    shortsCompletionSum = 4.5,
+                    lastShortWatchMs = nowMs
+                ),
+                "sub creator b" to ChannelAffinity(
+                    channelName = "Sub Creator B",
+                    videoWatchCount = 1,
+                    shortsWatchCount = 4,
+                    shortsCompletionSum = 3.6,
+                    lastShortWatchMs = nowMs
+                )
+            ),
+            subscribedChannels = setOf("sub creator a", "sub creator b"),
+            subscribedChannelDisplayNames = listOf("Sub Creator A", "Sub Creator B")
+        )
+
+        val candidates = listOf(
+            makeVideo("u1", "Sub A Short 1 #shorts", "Sub Creator A", 35L, 200_000L, isShort = true),
+            makeVideo("u2", "Sub A Short 2 #shorts", "Sub Creator A", 36L, 210_000L, isShort = true),
+            makeVideo("u3", "Sub B Short 1 #shorts", "Sub Creator B", 38L, 190_000L, isShort = true),
+            makeVideo("u4", "Sub B Short 2 #shorts", "Sub Creator B", 39L, 180_000L, isShort = true),
+            makeVideo("l1", "Legacy BBC Short 1 #shorts", "BBC Earth", 42L, 800_000L, isShort = true),
+            makeVideo("l2", "Legacy Vox Short 1 #shorts", "Vox", 45L, 700_000L, isShort = true)
+        )
+
+        val ranked = RecommendationEngine.rankAndInterleaveShorts(candidates, snapshot, nowMs = nowMs)
+        val firstSixUserCount = ranked.take(6).count { it.id.startsWith("u") }
+        val firstSixLegacyCount = ranked.take(6).count { it.id.startsWith("l") }
+        assertTrue(
+            "Expected subscribed & repeated channels ($firstSixUserCount) to have bigger share than legacy ($firstSixLegacyCount)",
+            firstSixUserCount > firstSixLegacyCount
+        )
+        assertTrue(firstSixLegacyCount >= 1)
+
+        val seeds = RecommendationEngine.buildShortsSeeds(snapshot)
+        assertTrue(seeds.first().contains("Sub Creator", ignoreCase = true))
     }
 
     @Test
