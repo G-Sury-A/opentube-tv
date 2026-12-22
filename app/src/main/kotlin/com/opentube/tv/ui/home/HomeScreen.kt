@@ -28,11 +28,16 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +92,29 @@ fun HomeScreen(
     val isDownloadingUpdate by app.appUpdateChecker.isDownloading.collectAsStateWithLifecycle()
     val updateError by app.appUpdateChecker.updateError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val previewManager = remember(app) {
+        VideoPreviewManager(
+            appContext = app,
+            streamRepository = app.streamRepository,
+            scope = scope
+        )
+    }
+    val previewState by previewManager.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleOwner, previewManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                previewManager.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            previewManager.release()
+        }
+    }
 
     val gridState = rememberLazyGridState()
     val forYouListState = rememberLazyListState()
@@ -95,9 +123,27 @@ fun HomeScreen(
     val firstContentFocusRequester = remember { FocusRequester() }
     val retryFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(uiState.focusGridRequestToken) {
-        if (uiState.focusGridRequestToken > 0 && (uiState.videos.isNotEmpty() || uiState.forYouSections.isNotEmpty())) {
-            runCatching { firstContentFocusRequester.requestFocus() }
+    fun tryMoveFocusToContent(): Boolean {
+        return runCatching {
+            firstContentFocusRequester.requestFocus()
+            true
+        }.getOrDefault(false)
+    }
+
+    // Automatically move focus into For You (or active feed) once loading finishes or tab requests it.
+    LaunchedEffect(uiState.focusGridRequestToken, uiState.isLoading, uiState.activeTab) {
+        if (uiState.isLoading) return@LaunchedEffect
+        val hasContent = uiState.videos.isNotEmpty() || uiState.forYouSections.isNotEmpty()
+        if (hasContent && (uiState.focusGridRequestToken > 0 || uiState.activeTab == HomeTab.RECOMMENDED)) {
+            withFrameNanos { }
+            if (uiState.activeTab == HomeTab.RECOMMENDED && forYouListState.firstVisibleItemIndex > 0) {
+                // Only auto-jump to card #0 if user is still at the top; otherwise leave scroll position intact.
+                if (uiState.focusGridRequestToken > 0) {
+                    runCatching { firstContentFocusRequester.requestFocus() }
+                }
+            } else {
+                runCatching { firstContentFocusRequester.requestFocus() }
+            }
         }
     }
 
@@ -139,9 +185,24 @@ fun HomeScreen(
         TvSideNavRail(
             activeDestination = uiState.activeTab.toRailDestination(),
             authState = authState,
-            onSelectTab = { tab -> viewModel.selectTab(tab, focusGridWhenDone = false) },
-            onSearchClick = onSearchClick,
+            onSelectTab = { tab ->
+                previewManager.stop()
+                if (tab == uiState.activeTab && !uiState.isLoading &&
+                    (uiState.videos.isNotEmpty() || uiState.forYouSections.isNotEmpty())
+                ) {
+                    if (!tryMoveFocusToContent()) {
+                        viewModel.requestFocusContent()
+                    }
+                } else {
+                    viewModel.selectTab(tab, focusGridWhenDone = true)
+                }
+            },
+            onSearchClick = {
+                previewManager.stop()
+                onSearchClick()
+            },
             onShortsClick = {
+                previewManager.stop()
                 val pool = uiState.shortsPool
                 if (pool.isNotEmpty()) {
                     onShortsClick(pool, pool.first().id)
@@ -154,10 +215,33 @@ fun HomeScreen(
                     }
                 }
             },
-            onAccountClick = onAccountClick,
-            onRefreshClick = viewModel::retry,
+            onAccountClick = {
+                previewManager.stop()
+                onAccountClick()
+            },
+            onRefreshClick = {
+                previewManager.stop()
+                viewModel.retry()
+            },
             onMoveRightToContent = {
-                runCatching { firstContentFocusRequester.requestFocus() }
+                previewManager.stop()
+                when {
+                    uiState.errorMessage != null && uiState.videos.isEmpty() && uiState.forYouSections.isEmpty() -> {
+                        runCatching { retryFocusRequester.requestFocus(); true }.getOrDefault(false)
+                    }
+                    uiState.requiresSignIn -> tryMoveFocusToContent()
+                    uiState.activeTab == HomeTab.RECOMMENDED && forYouListState.firstVisibleItemIndex == 0 -> {
+                        tryMoveFocusToContent()
+                    }
+                    uiState.activeTab != HomeTab.RECOMMENDED && gridState.firstVisibleItemIndex == 0 -> {
+                        tryMoveFocusToContent()
+                    }
+                    // When scrolled down, return false so Compose focuses the visible row right next to the rail!
+                    else -> false
+                }
+            },
+            onRailFocusChanged = { hasFocus ->
+                if (hasFocus) previewManager.stop()
             },
             activeItemFocusRequester = railFocusRequester
         )
@@ -308,8 +392,7 @@ fun HomeScreen(
                                         ) {
                                             section.videos.forEachIndexed { colIndex, video ->
                                                 val globalIndex = section.startIndex + colIndex
-                                                val isRestoreTarget = globalIndex == uiState.lastFocusedIndex ||
-                                                    (uiState.lastFocusedIndex >= uiState.videos.size && globalIndex == 0)
+                                                val isFirstCard = globalIndex == 0
 
                                                 val cardMod = Modifier
                                                     .weight(1f)
@@ -319,6 +402,7 @@ fun HomeScreen(
                                                                 if (keyEvent.type == KeyEventType.KeyDown &&
                                                                     keyEvent.key == Key.DirectionLeft
                                                                 ) {
+                                                                    previewManager.stop()
                                                                     runCatching { railFocusRequester.requestFocus() }
                                                                     true
                                                                 } else {
@@ -330,21 +414,29 @@ fun HomeScreen(
                                                         }
                                                     )
                                                     .then(
-                                                        if (isRestoreTarget) {
+                                                        if (isFirstCard) {
                                                             Modifier.focusRequester(firstContentFocusRequester)
                                                         } else {
                                                             Modifier
                                                         }
                                                     )
 
+                                                val isPreviewActive = previewState.activeVideoId == video.id
                                                 VideoCard(
                                                     video = video,
                                                     progressFraction = uiState.progressByVideoId[video.id] ?: 0f,
+                                                    previewPlayer = if (isPreviewActive) previewManager.exoPlayer else null,
+                                                    isPreviewActive = isPreviewActive,
+                                                    isPreviewReady = isPreviewActive && previewState.isReady,
                                                     onClick = {
+                                                        previewManager.stop()
                                                         viewModel.rememberFocusedIndex(globalIndex)
                                                         onVideoClick(video)
                                                     },
-                                                    onFocused = { viewModel.rememberFocusedIndex(globalIndex) },
+                                                    onFocused = {
+                                                        viewModel.rememberFocusedIndex(globalIndex)
+                                                        previewManager.onVideoFocused(video)
+                                                    },
                                                     modifier = cardMod
                                                 )
                                             }
@@ -404,9 +496,11 @@ fun HomeScreen(
                                                     ShortsCard(
                                                         video = short,
                                                         onClick = {
+                                                            previewManager.stop()
                                                             val fullPool = (section.shorts + uiState.shortsPool).distinctBy { it.id }
                                                             onShortsClick(fullPool, short.id)
                                                         },
+                                                        onFocused = { previewManager.stop() },
                                                         cardWidth = 148.dp,
                                                         modifier = if (idx == 0) {
                                                             Modifier.onPreviewKeyEvent { keyEvent ->
@@ -468,18 +562,25 @@ fun HomeScreen(
                                 items = uiState.videos,
                                 key = { _, item -> item.id }
                             ) { index, video ->
-                                val isRestoreTarget = index == uiState.lastFocusedIndex ||
-                                    (uiState.lastFocusedIndex >= uiState.videos.size && index == 0)
+                                val isFirstCard = index == 0
                                 val isLeftColumn = index % 3 == 0
+                                val isPreviewActive = previewState.activeVideoId == video.id
 
                                 VideoCard(
                                     video = video,
                                     progressFraction = uiState.progressByVideoId[video.id] ?: 0f,
+                                    previewPlayer = if (isPreviewActive) previewManager.exoPlayer else null,
+                                    isPreviewActive = isPreviewActive,
+                                    isPreviewReady = isPreviewActive && previewState.isReady,
                                     onClick = {
+                                        previewManager.stop()
                                         viewModel.rememberFocusedIndex(index)
                                         onVideoClick(video)
                                     },
-                                    onFocused = { viewModel.rememberFocusedIndex(index) },
+                                    onFocused = {
+                                        viewModel.rememberFocusedIndex(index)
+                                        previewManager.onVideoFocused(video)
+                                    },
                                     modifier = Modifier
                                         .then(
                                             if (isLeftColumn) {
@@ -487,6 +588,7 @@ fun HomeScreen(
                                                     if (keyEvent.type == KeyEventType.KeyDown &&
                                                         keyEvent.key == Key.DirectionLeft
                                                     ) {
+                                                        previewManager.stop()
                                                         runCatching { railFocusRequester.requestFocus() }
                                                         true
                                                     } else {
@@ -498,7 +600,7 @@ fun HomeScreen(
                                             }
                                         )
                                         .then(
-                                            if (isRestoreTarget) {
+                                            if (isFirstCard) {
                                                 Modifier.focusRequester(firstContentFocusRequester)
                                             } else {
                                                 Modifier

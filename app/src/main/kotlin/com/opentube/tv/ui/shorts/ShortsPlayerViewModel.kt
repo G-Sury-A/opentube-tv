@@ -159,6 +159,8 @@ class ShortsPlayerViewModel(
 
         activeVideoId = short.id
         activeVideoStartMs = System.currentTimeMillis()
+        // Immediately record this Short as viewed so scrolling ahead never re-suggests it.
+        userAffinityStore.markShortViewed(short.id)
         fallbackStage = 0
         fetchJob?.cancel()
         exoPlayer.stop()
@@ -360,11 +362,14 @@ class ShortsPlayerViewModel(
                         is StreamResult.Error -> Unit
                     }
                 }
+                val excludedIds = userAffinityStore.snapshot.value.viewedShortIds
                 val ranked = RecommendationEngine.rankAndInterleaveShorts(
                     candidates = batch,
-                    snapshot = snapshot
+                    snapshot = snapshot,
+                    watchedIds = excludedIds,
+                    excludeWatched = true
                 )
-                shortsQueueHolder.appendShorts(ranked)
+                shortsQueueHolder.appendShorts(ranked, excludedIds = excludedIds)
             }
             _uiState.update { it.copy(isLoadingMore = false) }
         }

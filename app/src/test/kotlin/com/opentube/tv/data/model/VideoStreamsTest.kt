@@ -61,4 +61,28 @@ class VideoStreamsTest {
         val selected1080 = streams.selectSource(QualityOption.P1080) as SelectedPlaybackSource.MergedAdaptive
         assertEquals(1080, selected1080.video.height)
     }
+
+    @Test
+    fun `selectPreviewSource prefers lightweight hardware-friendly 360p stream and skips live`() {
+        val vod = VideoStreams(
+            videoId = "abc12345678",
+            title = "Preview Test",
+            channelName = "Channel",
+            durationSeconds = 300,
+            isLive = false,
+            videoOnlyTracks = listOf(
+                VideoTrackOption("https://cdn/1080-h264", 1080, 30, "avc1.640028", "video/mp4", 3_500_000, true),
+                VideoTrackOption("https://cdn/360-av1", 360, 30, "av01.0.01M.08", "video/mp4", 250_000, true),
+                VideoTrackOption("https://cdn/360-h264", 360, 30, "avc1.4d401e", "video/mp4", 400_000, true),
+                VideoTrackOption("https://cdn/480-h264", 480, 30, "avc1.4d401f", "video/mp4", 700_000, true)
+            ),
+            audioTracks = emptyList(),
+            muxedTracks = emptyList()
+        )
+        val preview = vod.selectPreviewSource() as SelectedPlaybackSource.ProgressiveMuxed
+        assertEquals("https://cdn/360-h264", preview.stream.url)
+
+        val live = vod.copy(isLive = true, hlsUrl = "https://cdn/live.m3u8")
+        assertEquals(null, live.selectPreviewSource())
+    }
 }

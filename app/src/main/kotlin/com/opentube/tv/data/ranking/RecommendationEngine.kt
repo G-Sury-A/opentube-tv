@@ -44,7 +44,8 @@ data class UserAffinitySnapshot(
     val topics: Map<String, TopicAffinity> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
     val subscribedChannels: Set<String> = emptySet(),
-    val subscribedChannelDisplayNames: List<String> = emptyList()
+    val subscribedChannelDisplayNames: List<String> = emptyList(),
+    val viewedShortIds: Set<String> = emptySet()
 ) {
     val isEmpty: Boolean get() = channels.isEmpty() && topics.isEmpty() && subscribedChannels.isEmpty()
 }
@@ -347,11 +348,16 @@ object RecommendationEngine {
         candidates: List<VideoItem>,
         snapshot: UserAffinitySnapshot,
         watchedIds: Set<String> = emptySet(),
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        excludeWatched: Boolean = true
     ): List<VideoItem> {
+        val allExcluded = if (excludeWatched) watchedIds + snapshot.viewedShortIds else emptySet()
         val uniqueCandidates = candidates
             .filter { isShortCandidate(it) }
             .distinctBy { it.id }
+            .let { list ->
+                if (allExcluded.isNotEmpty()) list.filterNot { it.id in allExcluded } else list
+            }
 
         val legacyPool = ArrayDeque<VideoItem>()
         val userPool = ArrayDeque<VideoItem>()

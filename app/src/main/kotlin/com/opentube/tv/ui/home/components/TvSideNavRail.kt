@@ -109,9 +109,10 @@ fun TvSideNavRail(
     onShortsClick: () -> Unit,
     onAccountClick: () -> Unit,
     onRefreshClick: () -> Unit,
-    onMoveRightToContent: () -> Unit,
+    onMoveRightToContent: () -> Boolean,
     activeItemFocusRequester: FocusRequester,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRailFocusChanged: (Boolean) -> Unit = {}
 ) {
     var isRailExpanded by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(
@@ -127,11 +128,11 @@ fun TvSideNavRail(
             .background(Color(0xFF0E1118))
             .onFocusChanged { focusState ->
                 isRailExpanded = focusState.hasFocus
+                onRailFocusChanged(focusState.hasFocus)
             }
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionRight) {
                     onMoveRightToContent()
-                    true
                 } else {
                     false
                 }

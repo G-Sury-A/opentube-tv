@@ -195,12 +195,16 @@ class HomeViewModel(
         }
     }
 
+    fun requestFocusContent() {
+        _uiState.update { it.copy(focusGridRequestToken = it.focusGridRequestToken + 1) }
+    }
+
     /**
      * Used by the scrollable vertical Shorts player when the user scrolls near the end of the queue.
      */
     suspend fun fetchMoreShortsBatch(): List<VideoItem> {
         val snapshot = userAffinityStore.snapshot.value
-        val watchedIds = watchHistoryStore.history.value.map { it.id }.toSet()
+        val watchedIds = watchHistoryStore.history.value.map { it.id }.toSet() + snapshot.viewedShortIds
         if (forYouShortsSeeds.isEmpty()) {
             forYouShortsSeeds = RecommendationEngine.buildShortsSeeds(snapshot)
         }
@@ -280,6 +284,8 @@ class HomeViewModel(
             forYouTrendingToken = null
 
             val watchedIds = watchHistoryStore.history.value.map { it.id }.toSet()
+            val viewedShortIds = userAffinityStore.snapshot.value.viewedShortIds
+            val excludedShortIds = watchedIds + viewedShortIds
             val rawVideos = mutableListOf<VideoItem>()
             val rawShorts = mutableListOf<VideoItem>()
             var lastError: StreamError? = null
@@ -349,9 +355,10 @@ class HomeViewModel(
                 watchedIds = watchedIds
             )
             val rankedShorts = RecommendationEngine.rankAndInterleaveShorts(
-                candidates = rawShorts.filter { seenShortIds.add(it.id) },
+                candidates = rawShorts.filter { it.id !in excludedShortIds && seenShortIds.add(it.id) },
                 snapshot = snapshot,
-                watchedIds = watchedIds
+                watchedIds = excludedShortIds,
+                excludeWatched = true
             )
             val sections = RecommendationEngine.buildForYouSections(rankedVideos, rankedShorts)
 
@@ -394,6 +401,8 @@ class HomeViewModel(
 
             val snapshot = userAffinityStore.snapshot.value
             val watchedIds = watchHistoryStore.history.value.map { it.id }.toSet()
+            val viewedShortIds = userAffinityStore.snapshot.value.viewedShortIds
+            val excludedShortIds = watchedIds + viewedShortIds
             val newVideosRaw = mutableListOf<VideoItem>()
             val newShortsRaw = mutableListOf<VideoItem>()
 
@@ -434,9 +443,10 @@ class HomeViewModel(
                 watchedIds = watchedIds
             )
             val uniqueNewShorts = RecommendationEngine.rankAndInterleaveShorts(
-                candidates = newShortsRaw.filter { seenShortIds.add(it.id) },
+                candidates = newShortsRaw.filter { it.id !in excludedShortIds && seenShortIds.add(it.id) },
                 snapshot = snapshot,
-                watchedIds = watchedIds
+                watchedIds = excludedShortIds,
+                excludeWatched = true
             )
 
             _uiState.update { current ->

@@ -21,10 +21,10 @@ class ShortsQueueHolder {
         _items.value = shorts.distinctBy { it.id }
     }
 
-    fun appendShorts(more: List<VideoItem>) {
+    fun appendShorts(more: List<VideoItem>, excludedIds: Set<String> = emptySet()) {
         if (more.isEmpty()) return
         val existingIds = _items.value.map { it.id }.toHashSet()
-        val uniqueNew = more.filter { existingIds.add(it.id) }
+        val uniqueNew = more.filter { it.id !in excludedIds && existingIds.add(it.id) }
         if (uniqueNew.isNotEmpty()) {
             _items.value = _items.value + uniqueNew
         }

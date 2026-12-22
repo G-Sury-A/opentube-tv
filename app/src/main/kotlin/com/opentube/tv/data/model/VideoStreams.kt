@@ -102,6 +102,43 @@ data class VideoStreams(
     fun hasSeparateAdaptiveStreams(): Boolean =
         videoOnlyTracks.isNotEmpty() && audioTracks.isNotEmpty()
 
+    /**
+     * Selects a lightweight, muted preview stream (prefers 360p/480p H.264/VP9 video-only
+     * so previews start quickly and stay light on 1.4 GB RAM Android TV hardware).
+     */
+    fun selectPreviewSource(): SelectedPlaybackSource? {
+        if (isLive) return null
+
+        val previewVideo = selectPreviewTrack(videoOnlyTracks)
+        if (previewVideo != null) {
+            return SelectedPlaybackSource.ProgressiveMuxed(previewVideo)
+        }
+
+        val previewMuxed = selectPreviewTrack(muxedTracks)
+        if (previewMuxed != null) {
+            return SelectedPlaybackSource.ProgressiveMuxed(previewMuxed)
+        }
+
+        if (!hlsUrl.isNullOrBlank()) {
+            return SelectedPlaybackSource.Hls(hlsUrl)
+        }
+
+        return null
+    }
+
+    private fun selectPreviewTrack(candidates: List<VideoTrackOption>): VideoTrackOption? {
+        if (candidates.isEmpty()) return null
+        val preferredRange = candidates.filter { it.height in 240..480 }
+        val pool = preferredRange.ifEmpty { candidates }
+        val hwFriendly = pool.filter { it.isHardwareFriendlyCodec() }.ifEmpty { pool }
+        return hwFriendly.maxWithOrNull(
+            compareBy<VideoTrackOption> { it.codecPriority() }
+                .thenBy { if (it.height in 320..480) 1 else 0 }
+                .thenBy { -kotlin.math.abs(it.height - 360) }
+                .thenBy { -it.bitrate }
+        )
+    }
+
     private fun selectBestAudio(): AudioTrackOption? =
         audioTracks.maxWithOrNull(
             compareBy<AudioTrackOption> { it.audioPriority() }

@@ -49,7 +49,8 @@ private data class PersistedAffinityState(
     val channels: Map<String, PersistedChannelAffinity> = emptyMap(),
     val topics: Map<String, PersistedTopicAffinity> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
-    val subscribedChannels: List<String> = emptyList()
+    val subscribedChannels: List<String> = emptyList(),
+    val viewedShortIds: List<String> = emptyList()
 )
 
 /**
@@ -203,7 +204,26 @@ class UserAffinityStore(
             )
         }
 
-        updateState(state.copy(channels = trimChannels(channels), topics = trimTopics(topics)))
+        updateState(
+            state.copy(
+                channels = trimChannels(channels),
+                topics = trimTopics(topics),
+                viewedShortIds = addViewedShortId(state.viewedShortIds, videoId)
+            )
+        )
+    }
+
+    @Synchronized
+    fun markShortViewed(videoId: String) {
+        if (videoId.isBlank()) return
+        if (state.viewedShortIds.firstOrNull() == videoId) return
+        val updated = addViewedShortId(state.viewedShortIds, videoId)
+        if (updated == state.viewedShortIds) return
+        updateState(state.copy(viewedShortIds = updated))
+    }
+
+    private fun addViewedShortId(current: List<String>, videoId: String): List<String> {
+        return (listOf(videoId) + current.filterNot { it == videoId }).take(MAX_VIEWED_SHORTS)
     }
 
     @Synchronized
@@ -273,7 +293,8 @@ class UserAffinityStore(
         topics = topics.mapValues { it.value.toModel() },
         recentSearches = recentSearches,
         subscribedChannels = subscribedChannels.map { RecommendationEngine.normalizeChannel(it) }.toSet(),
-        subscribedChannelDisplayNames = subscribedChannels
+        subscribedChannelDisplayNames = subscribedChannels,
+        viewedShortIds = viewedShortIds.toSet()
     )
 
     private fun loadFromDisk(): PersistedAffinityState {
@@ -297,5 +318,6 @@ class UserAffinityStore(
         const val MAX_TOPICS = 120
         const val MAX_CHANNELS = 100
         const val MAX_RECENT_SEARCHES = 20
+        const val MAX_VIEWED_SHORTS = 500
     }
 }

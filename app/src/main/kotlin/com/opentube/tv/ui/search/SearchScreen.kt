@@ -37,13 +37,19 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,11 +77,13 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.opentube.tv.OpenTubeApp
 import com.opentube.tv.data.auth.AuthState
 import com.opentube.tv.data.model.SearchFilter
 import com.opentube.tv.data.model.VideoItem
 import com.opentube.tv.data.ranking.RecommendationEngine
 import com.opentube.tv.ui.home.HomeTab
+import com.opentube.tv.ui.home.VideoPreviewManager
 import com.opentube.tv.ui.home.components.ErrorBanner
 import com.opentube.tv.ui.home.components.ShortsCard
 import com.opentube.tv.ui.home.components.SideRailDestination
@@ -104,6 +112,31 @@ fun SearchScreen(
     onOpenShortsFromRail: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val app = LocalContext.current.applicationContext as OpenTubeApp
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewManager = remember(app) {
+        VideoPreviewManager(
+            appContext = app,
+            streamRepository = app.streamRepository,
+            scope = scope
+        )
+    }
+    val previewState by previewManager.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleOwner, previewManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                previewManager.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            previewManager.release()
+        }
+    }
+
     var isEditing by remember { mutableStateOf(false) }
     var openSoftKeyboardOnEdit by remember { mutableStateOf(true) }
     var hasEnteredEditOnce by remember { mutableStateOf(false) }
@@ -226,11 +259,15 @@ fun SearchScreen(
             onAccountClick = onAccountClick,
             onRefreshClick = viewModel::retry,
             onMoveRightToContent = {
+                previewManager.stop()
                 if (isSearchPanelExpanded) {
-                    runCatching { searchBoxFocusRequester.requestFocus() }
+                    runCatching { searchBoxFocusRequester.requestFocus(); true }.getOrDefault(false)
                 } else {
-                    runCatching { collapsedSearchIconFocusRequester.requestFocus() }
+                    runCatching { collapsedSearchIconFocusRequester.requestFocus(); true }.getOrDefault(false)
                 }
+            },
+            onRailFocusChanged = { hasFocus ->
+                if (hasFocus) previewManager.stop()
             },
             activeItemFocusRequester = railFocusRequester
         )
@@ -737,9 +774,14 @@ fun SearchScreen(
                                         modifier = itemMod
                                     )
                                 } else {
+                                    val isPreviewActive = previewState.activeVideoId == item.id
                                     VideoCard(
                                         video = item,
+                                        previewPlayer = if (isPreviewActive) previewManager.exoPlayer else null,
+                                        isPreviewActive = isPreviewActive,
+                                        isPreviewReady = isPreviewActive && previewState.isReady,
                                         onClick = {
+                                            previewManager.stop()
                                             if (RecommendationEngine.isShortCandidate(item) && item.isShort) {
                                                 val shortsList = viewModel.currentShortsResults().ifEmpty { listOf(item) }
                                                 onShortsClick(shortsList, item.id)
@@ -747,7 +789,7 @@ fun SearchScreen(
                                                 onVideoClick(item)
                                             }
                                         },
-                                        onFocused = {},
+                                        onFocused = { previewManager.onVideoFocused(item) },
                                         modifier = itemMod
                                     )
                                 }

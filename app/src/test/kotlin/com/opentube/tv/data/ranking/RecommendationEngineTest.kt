@@ -257,6 +257,20 @@ class RecommendationEngineTest {
     }
 
     @Test
+    fun rankAndInterleaveShorts_excludesAlreadyViewedShorts() {
+        val snapshot = UserAffinitySnapshot(
+            viewedShortIds = setOf("s_seen_1", "s_seen_2")
+        )
+        val candidates = listOf(
+            makeVideo("s_seen_1", "Already seen #shorts", "BBC Earth", 35L, 2_000_000L, isShort = true),
+            makeVideo("s_seen_2", "Also seen #shorts", "Vox", 40L, 1_500_000L, isShort = true),
+            makeVideo("s_fresh_1", "Fresh short #shorts", "Veritasium", 42L, 900_000L, isShort = true)
+        )
+        val ranked = RecommendationEngine.rankAndInterleaveShorts(candidates, snapshot, nowMs = nowMs)
+        assertEquals(listOf("s_fresh_1"), ranked.map { it.id })
+    }
+
+    @Test
     fun buildForYouSections_placesShortsShelfAfterEveryTwoVideoRows() {
         val videos = (1..12).map { makeVideo("v$it", "Video $it", "Channel $it") }
         val shorts = (1..25).map { makeVideo("s$it", "Short $it #shorts", "Channel $it", durationSeconds = 40L, isShort = true) }
